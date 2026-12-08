@@ -10,10 +10,16 @@ const generateToken = (id) => {
   });
 };
 
+// The raw reset token is only sent by email; the database keeps its SHA-256 hash.
+const hashResetToken = (token) =>
+  crypto.createHash("sha256").update(token).digest("hex");
+
 // Register
 export const register = async (req, res, next) => {
   try {
-    const { name, email, password, role } = req.body;
+    // "role" is deliberately not read from the body: public sign-up must not
+    // let anyone pick an elevated role. New users get the schema default.
+    const { name, email, password } = req.body;
     if (!name || !email || !password) {
       return res.status(400).json({ message: "All fields are required" });
     }
@@ -28,7 +34,6 @@ export const register = async (req, res, next) => {
       name,
       email,
       password: hashedPassword,
-      role: role || "manager",
     });
 
     res.status(201).json({
@@ -84,7 +89,7 @@ export const forgetPassword = async (req, res, next) => {
     const resetToken = crypto.randomBytes(32).toString("hex");
     const resetTokenExpire = Date.now() + 10 * 60 * 1000;
 
-    user.resetPasswordToken = resetToken;
+    user.resetPasswordToken = hashResetToken(resetToken);
     user.resetPasswordExpire = resetTokenExpire;
     await user.save();
 
@@ -109,7 +114,7 @@ export const resetPassword = async (req, res, next) => {
     const { password } = req.body;
 
     const user = await User.findOne({
-      resetPasswordToken: token,
+      resetPasswordToken: hashResetToken(token),
       resetPasswordExpire: { $gt: Date.now() },
     });
 
